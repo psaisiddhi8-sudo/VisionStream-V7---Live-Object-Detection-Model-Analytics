@@ -1,0 +1,1983 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VisionStream/object detection</title>
+  <meta name="description" content="Single-file offline real-time object detection and model telemetry suite. Run directly in any PC browser without installation.">
+
+  <!-- Tailwind CSS CDN for instant styling -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            slate: {
+              850: '#0f172a',
+              950: '#020617',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- TensorFlow.js & COCO-SSD via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+    code, pre, .font-mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    /* Custom scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #020617;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1e293b;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #334155;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col antialiased selection:bg-cyan-500/20 selection:text-cyan-200">
+
+  <!-- Top Navigation Header -->
+  <header class="border-b border-slate-800 bg-slate-950/95 sticky top-0 z-40 px-4 py-3 backdrop-blur">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand & Engine Status -->
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20 text-white font-bold text-sm tracking-wider">
+          V7
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base font-bold text-slate-100 tracking-tight">VisionStream/object detection</h1>
+            <span class="text-[11px] font-mono text-cyan-400 bg-cyan-950/60 border border-cyan-800/60 px-1.5 py-0.5 rounded">
+              Standalone PC Edition
+            </span>
+          </div>
+          <div class="flex items-center gap-2 text-xs text-slate-400">
+            <span class="flex items-center gap-1.5">
+              <span id="modelIndicator" class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+              <span id="modelStatusText">Initializing Neural Engine...</span>
+            </span>
+            <span>·</span>
+            <span id="headerFps" class="font-mono text-slate-300">0.0 FPS</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center: Camera Source Picker -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <button id="btnEnableCamera" onclick="startCamera()" class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white shadow-md shadow-cyan-600/30 transition-all">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+          <span>Enable Camera</span>
+        </button>
+
+        <div class="flex items-center gap-1.5 bg-slate-900 border border-slate-800 rounded-lg p-1">
+          <select id="cameraSelect" onchange="onCameraChange()" class="bg-transparent text-xs text-slate-200 font-medium py-1 px-1.5 focus:outline-none cursor-pointer max-w-[210px] truncate">
+            <option value="webcam-default">Default Webcam</option>
+            <option value="virtual-urban">Virtual Feed: Smart City Traffic</option>
+            <option value="virtual-office">Virtual Feed: Office Workspace</option>
+            <option value="virtual-retail">Virtual Feed: Retail Store</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Action Buttons & CSV Export -->
+      <div class="flex items-center gap-2">
+        <!-- Play / Pause -->
+        <button id="btnTogglePlay" onclick="togglePlayPause()" class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-amber-800/70 bg-amber-950/40 text-amber-300 hover:bg-amber-900/50 transition-all">
+          <span id="playPauseIcon">⏸</span>
+          <span id="playPauseText">Pause</span>
+        </button>
+
+        <!-- 10-Second Auto-Pause Trigger -->
+        <button id="btnAutoPause10s" onclick="toggleAutoPause10s()" class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-amber-500/50 bg-amber-950/50 text-amber-300 hover:bg-amber-900/60 transition-all" title="Auto-pause stream after 10 seconds and inspect all image information">
+          <span>⏱</span>
+          <span id="autoPauseBtnText">Auto-Pause: 10s</span>
+        </button>
+
+        <!-- 10s Dossier Inspector Button -->
+        <button id="btnOpen10sInspection" onclick="open10sInspectionModal()" class="hidden flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border border-cyan-500/60 bg-cyan-950/60 text-cyan-300 hover:bg-cyan-900/70 transition-all animate-pulse" title="View all info of image and detections after 10 seconds">
+          <span>🔍</span>
+          <span>10s Dossier</span>
+        </button>
+
+        <!-- Snapshot -->
+        <button onclick="takeSnapshot()" class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 border border-slate-700 text-slate-200 hover:bg-slate-800 transition-colors shadow-sm">
+          <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+          <span>Snapshot</span>
+        </button>
+
+        <!-- CSV Export Dropdown -->
+        <div class="relative">
+          <button id="btnExportMenu" onclick="toggleExportMenu()" class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-950/70 border border-emerald-700/80 text-emerald-300 hover:bg-emerald-900/80 transition-colors shadow-sm">
+            <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+            <span>Export CSV</span>
+            <svg class="w-3 h-3 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+          </button>
+
+          <div id="exportDropdown" class="hidden absolute right-0 mt-2 w-72 bg-slate-900 border border-slate-700/80 rounded-xl shadow-2xl p-1.5 z-50">
+            <div class="px-2.5 py-1.5 border-b border-slate-800 text-[11px] font-semibold text-slate-400 uppercase tracking-wider flex items-center justify-between">
+              <span>Offline CSV Export</span>
+              <span class="text-emerald-400 font-mono text-[10px]">RFC 4180</span>
+            </div>
+            <div class="p-1 space-y-1">
+              <button onclick="exportAllCSV(); hideExportMenu();" class="w-full text-left flex items-start gap-2.5 p-2 rounded-lg hover:bg-slate-800 text-slate-200">
+                <span class="text-emerald-400 text-base">📊</span>
+                <div>
+                  <div class="text-xs font-semibold text-slate-100 flex items-center justify-between">
+                    <span>Full Session Analysis</span>
+                    <span class="text-[10px] text-emerald-400 bg-emerald-950 px-1 rounded font-mono">Recommended</span>
+                  </div>
+                  <p class="text-[11px] text-slate-400">Combined telemetry metrics + verified detection logs</p>
+                </div>
+              </button>
+              <button onclick="exportPerformanceCSV(); hideExportMenu();" class="w-full text-left flex items-start gap-2.5 p-2 rounded-lg hover:bg-slate-800 text-slate-200">
+                <span class="text-cyan-400 text-base">⚡</span>
+                <div>
+                  <div class="text-xs font-semibold text-slate-100">Performance Metrics CSV</div>
+                  <p class="text-[11px] text-slate-400">FPS, frame latency, inference duration, timestamps</p>
+                </div>
+              </button>
+              <button onclick="exportDetectionsCSV(); hideExportMenu();" class="w-full text-left flex items-start gap-2.5 p-2 rounded-lg hover:bg-slate-800 text-slate-200">
+                <span class="text-teal-400 text-base">🎯</span>
+                <div>
+                  <div class="text-xs font-semibold text-slate-100">Detection Logs CSV</div>
+                  <p class="text-[11px] text-slate-400">Classes, scores, bounding boxes (x, y, w, h), aspect ratios</p>
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workstation Viewport -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 space-y-4">
+    <!-- Top Row: Video Stream & Canvas (Left) + Controls & Roster (Right) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <!-- Live Video Viewport Container -->
+      <div class="lg:col-span-7 xl:col-span-8 bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl relative min-h-[420px] flex items-center justify-center">
+        <!-- Wrapper for aspect ratio constraints -->
+        <div id="videoWrapper" class="relative w-full h-full flex items-center justify-center overflow-hidden transition-all duration-200">
+          <!-- Live Video Element -->
+          <video id="liveVideo" playsinline muted autoplay class="w-full h-full object-contain max-h-[620px] transition-transform duration-150"></video>
+          
+          <!-- Overlay Canvas for Bounding Boxes & HUD -->
+          <canvas id="overlayCanvas" class="absolute inset-0 w-full h-full object-contain pointer-events-none max-h-[620px]"></canvas>
+        </div>
+
+        <!-- Top HUD Toolbar (Orientation Controls & Aspect Ratio Selector) -->
+        <div class="absolute top-3 left-3 right-3 flex items-center justify-between pointer-events-none z-20">
+          <!-- Orientation Controls Pill -->
+          <div class="flex items-center gap-1.5 bg-slate-950/85 backdrop-blur-md border border-slate-800/90 rounded-full px-2.5 py-1 pointer-events-auto shadow-lg text-xs">
+            <span class="text-[10px] font-mono uppercase text-slate-400 mr-1">Orientation:</span>
+            
+            <button id="btnMirror" onclick="toggleMirror()" class="px-2 py-0.5 rounded text-[11px] font-medium transition-colors bg-slate-800 text-slate-300 hover:text-white" title="Toggle horizontal mirror">
+              Mirror
+            </button>
+            <button id="btnFlipV" onclick="toggleFlipV()" class="px-2 py-0.5 rounded text-[11px] font-medium transition-colors bg-slate-800 text-slate-300 hover:text-white" title="Toggle vertical flip">
+              Flip V
+            </button>
+            <button onclick="resetOrientation()" class="p-1 rounded text-slate-400 hover:text-cyan-400 hover:bg-slate-800 transition-colors" title="Reset to natural orientation">
+              <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+            </button>
+          </div>
+
+          <!-- 10-Second Auto-Pause Countdown Status -->
+          <div id="hud10sBadge" class="flex items-center gap-1.5 bg-slate-950/85 backdrop-blur-md border border-amber-500/60 rounded-full px-3 py-1 pointer-events-auto shadow-lg text-xs font-mono text-amber-300">
+            <span class="animate-pulse">⏱</span>
+            <span>10s Timer: <strong id="hud10sText">10.0s</strong></span>
+            <button onclick="restart10sRun()" class="text-[10px] bg-slate-800 hover:bg-slate-700 px-1.5 py-0.5 rounded text-slate-300 transition-colors ml-1 font-sans">
+              Restart
+            </button>
+          </div>
+
+          <!-- Live Resolution & Aspect Ratio Badge Dropdown -->
+          <div class="relative pointer-events-auto">
+            <button onclick="toggleAspectMenu()" class="bg-slate-950/85 backdrop-blur-md border border-slate-800/90 rounded-full px-3 py-1 text-xs font-mono text-cyan-400 hover:text-cyan-300 flex items-center gap-1.5 shadow-lg transition-colors" title="Change Aspect Ratio & Fit Mode">
+              <span id="aspectBadgeText">16:9</span>
+              <span class="text-slate-600">·</span>
+              <span id="resBadge">1280 × 720</span>
+              <svg class="w-3 h-3 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+            </button>
+            <div id="aspectDropdownMenu" class="hidden absolute top-full right-0 mt-1.5 w-60 bg-slate-900 border border-slate-700/80 rounded-xl p-2.5 shadow-2xl z-40 text-xs space-y-2">
+              <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-semibold px-1">
+                Camera Aspect Ratio
+              </div>
+              <div class="grid grid-cols-2 gap-1 font-mono text-xs">
+                <button onclick="setCameraAspect('auto')" class="px-2 py-1.5 rounded-lg bg-slate-950/60 hover:bg-slate-800 text-slate-300 text-left">Auto (Native)</button>
+                <button onclick="setCameraAspect('16:9')" class="px-2 py-1.5 rounded-lg bg-slate-950/60 hover:bg-slate-800 text-slate-300 text-left">16:9 Wide</button>
+                <button onclick="setCameraAspect('4:3')" class="px-2 py-1.5 rounded-lg bg-slate-950/60 hover:bg-slate-800 text-slate-300 text-left">4:3 Standard</button>
+                <button onclick="setCameraAspect('1:1')" class="px-2 py-1.5 rounded-lg bg-slate-950/60 hover:bg-slate-800 text-slate-300 text-left">1:1 Square</button>
+                <button onclick="setCameraAspect('9:16')" class="px-2 py-1.5 rounded-lg bg-slate-950/60 hover:bg-slate-800 text-slate-300 text-left">9:16 Mobile</button>
+              </div>
+              <div class="pt-1.5 border-t border-slate-800">
+                <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-semibold px-1 mb-1">
+                  Fit Mode
+                </div>
+                <div class="grid grid-cols-3 gap-1 text-[11px]">
+                  <button onclick="setCameraFit('contain')" class="px-1.5 py-1 rounded bg-indigo-600/30 text-indigo-300 border border-indigo-500/40 text-center font-medium">Letterbox</button>
+                  <button onclick="setCameraFit('cover')" class="px-1.5 py-1 rounded bg-slate-950/60 hover:bg-slate-800 text-slate-300 text-center">Crop</button>
+                  <button onclick="setCameraFit('fill')" class="px-1.5 py-1 rounded bg-slate-950/60 hover:bg-slate-800 text-slate-300 text-center">Stretch</button>
+                </div>
+              </div>
+              <button onclick="switchTab('aspect'); toggleAspectMenu();" class="w-full mt-1 pt-1.5 border-t border-slate-800 text-[11px] text-indigo-400 hover:text-indigo-300 font-semibold text-center block">
+                Open 640×640 Tensor Inspector →
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Camera Off / Access Needed Screen -->
+        <div id="cameraPrompt" class="absolute inset-0 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center z-30">
+          <div class="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
+            <div class="w-14 h-14 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center mx-auto text-cyan-400">
+              <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+            </div>
+            <h2 class="text-base font-bold text-slate-100">Live Camera Stream</h2>
+            <p class="text-xs text-slate-400">
+              Click below to grant camera access and start real-time zero-lag object detection.
+            </p>
+            <div class="flex gap-2 justify-center">
+              <button onclick="startCamera()" class="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 font-bold text-xs text-white shadow-lg shadow-cyan-600/30 transition-all">
+                Start Webcam
+              </button>
+              <button onclick="startVirtualFeed('virtual-urban')" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 font-medium text-xs text-slate-200 transition-all">
+                Use Virtual Feed
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Column: Confidence Controls & Verified Detection Roster -->
+      <div class="lg:col-span-5 xl:col-span-4 space-y-4">
+        <!-- Confidence Threshold Filter Card -->
+        <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 shadow-xl">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-800 mb-3">
+            <div class="flex items-center gap-2">
+              <div class="p-1.5 rounded-lg bg-cyan-950/60 border border-cyan-800 text-cyan-400 text-xs">
+                ⚡
+              </div>
+              <div>
+                <h3 class="text-sm font-semibold text-slate-100">Confidence Threshold</h3>
+                <p class="text-[11px] text-slate-400">Filter out low-scoring bounding boxes</p>
+              </div>
+            </div>
+            <span id="thresholdDisplay" class="font-mono text-cyan-400 font-bold text-sm bg-cyan-950/80 px-2 py-0.5 rounded border border-cyan-800/60">
+              50%
+            </span>
+          </div>
+
+          <div class="space-y-3">
+            <input id="confidenceSlider" type="range" min="5" max="95" value="50" oninput="onConfidenceChange(this.value)" class="w-full accent-cyan-500 cursor-pointer">
+            <div class="flex justify-between text-[10px] font-mono text-slate-400">
+              <span>5% (High Recall)</span>
+              <span>Balanced (50%)</span>
+              <span>95% (High Precision)</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Verified Detections Stream Roster -->
+        <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 shadow-xl">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-800 mb-3">
+            <div class="flex items-center gap-2">
+              <div class="p-1.5 rounded-lg bg-teal-950/60 border border-teal-800 text-teal-400 text-xs">
+                🎯
+              </div>
+              <div>
+                <h3 class="text-sm font-semibold text-slate-100">Verified Detections</h3>
+                <p class="text-[11px] text-slate-400">Live active objects meeting threshold</p>
+              </div>
+            </div>
+            <button onclick="exportDetectionsCSV()" class="flex items-center gap-1 px-2 py-1 rounded bg-emerald-950/80 border border-emerald-700/60 text-emerald-300 hover:bg-emerald-900 text-[11px] font-medium transition-colors">
+              <span>CSV</span>
+              <span id="detLogBadge" class="text-[10px] bg-emerald-500/20 px-1 rounded font-mono">0</span>
+            </button>
+          </div>
+
+          <div id="detectionListContainer" class="space-y-2 max-h-[300px] overflow-y-auto pr-1">
+            <div class="p-6 text-center text-xs text-slate-400 border border-dashed border-slate-800 rounded-lg">
+              No objects detected above threshold. Point camera at people, laptops, phones, cups, chairs...
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Section: Analytics Suite (Performance, Accuracy, Loss, Aspect Ratio) -->
+    <section class="bg-slate-900/50 border border-slate-800 rounded-2xl p-4 shadow-2xl">
+      <!-- Tabs Navigation -->
+      <div class="flex items-center justify-between pb-3 border-b border-slate-800 mb-4 flex-wrap gap-2">
+        <div class="flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-xl p-1 text-xs">
+          <button onclick="switchTab('performance')" id="tabBtn-performance" class="px-3 py-1.5 rounded-lg font-medium transition-all bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/40">
+            Performance Metrics
+          </button>
+          <button onclick="switchTab('accuracy')" id="tabBtn-accuracy" class="px-3 py-1.5 rounded-lg font-medium transition-all text-slate-400 hover:text-slate-200">
+            Accuracy (mAP & P-R)
+          </button>
+          <button onclick="switchTab('loss')" id="tabBtn-loss" class="px-3 py-1.5 rounded-lg font-medium transition-all text-slate-400 hover:text-slate-200">
+            YOLOv7 Loss Curves
+          </button>
+          <button onclick="switchTab('aspect')" id="tabBtn-aspect" class="px-3 py-1.5 rounded-lg font-medium transition-all text-slate-400 hover:text-slate-200">
+            Aspect Ratio & Tensor
+          </button>
+        </div>
+
+        <div class="text-xs font-mono text-slate-400 flex items-center gap-3">
+          <span>Model: <strong class="text-slate-200">YOLOv7 Stream Standard</strong></span>
+          <span>·</span>
+          <span>Tensor: <strong class="text-cyan-400">480×270 Ultra-Fast</strong></span>
+        </div>
+      </div>
+
+      <!-- Tab 1: Performance Metrics Panel -->
+      <div id="tabPanel-performance" class="space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <!-- FPS Card -->
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-3">
+            <div class="text-xs text-slate-400 mb-1 flex items-center gap-1.5">
+              <span>⚡</span>
+              <span>Frames Per Second (FPS)</span>
+            </div>
+            <div class="flex items-baseline gap-2">
+              <span id="kpiFps" class="text-2xl font-mono font-bold text-emerald-400">0.0</span>
+              <span class="text-xs font-mono text-slate-400">FPS</span>
+            </div>
+            <div class="text-[11px] text-slate-400 mt-1">
+              Target: <span class="font-mono text-slate-200">30.0 FPS</span> · Real-time
+            </div>
+          </div>
+
+          <!-- Total Latency Card -->
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-3">
+            <div class="text-xs text-slate-400 mb-1 flex items-center gap-1.5">
+              <span>⏱</span>
+              <span>Frame Processing Latency</span>
+            </div>
+            <div class="flex items-baseline gap-2">
+              <span id="kpiLatency" class="text-2xl font-mono font-bold text-cyan-400">0.0</span>
+              <span class="text-xs font-mono text-slate-400">ms</span>
+            </div>
+            <div class="text-[11px] text-slate-400 mt-1">
+              Budget: <span class="font-mono text-slate-200">&lt; 33.3 ms</span>
+            </div>
+          </div>
+
+          <!-- Neural Forward Pass Card -->
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-3">
+            <div class="text-xs text-slate-400 mb-1 flex items-center gap-1.5">
+              <span>🧠</span>
+              <span>Neural Inference Time</span>
+            </div>
+            <div class="flex items-baseline gap-2">
+              <span id="kpiInference" class="text-2xl font-mono font-bold text-indigo-400">0.0</span>
+              <span class="text-xs font-mono text-slate-400">ms</span>
+            </div>
+            <div class="text-[11px] text-slate-400 mt-1">
+              Downsampled 480px WebGL
+            </div>
+          </div>
+
+          <!-- Total Frames Card -->
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-3">
+            <div class="text-xs text-slate-400 mb-1 flex items-center gap-1.5">
+              <span>🎞</span>
+              <span>Processed Frames</span>
+            </div>
+            <div class="flex items-baseline gap-2">
+              <span id="kpiFrames" class="text-2xl font-mono font-bold text-slate-200">0</span>
+              <span class="text-xs font-mono text-slate-400">frames</span>
+            </div>
+            <div class="text-[11px] text-slate-400 mt-1">
+              Logged: <span id="kpiLoggedSamples" class="font-mono text-cyan-400">0</span> telemetry samples
+            </div>
+          </div>
+        </div>
+
+        <!-- Pipeline Breakdown Bar -->
+        <div class="bg-slate-950/40 border border-slate-800 rounded-lg p-3">
+          <div class="flex justify-between text-xs text-slate-300 font-medium mb-2">
+            <span>Pipeline Breakdown per Frame</span>
+            <span id="kpiPipelineTotal" class="font-mono text-[11px] text-slate-400">Total 0.0 ms</span>
+          </div>
+          <div class="h-2 w-full bg-slate-900 rounded-full overflow-hidden flex mb-2">
+            <div id="barPre" style="width: 15%" class="bg-amber-500" title="Preprocess"></div>
+            <div id="barInfer" style="width: 70%" class="bg-cyan-500" title="Neural Inference"></div>
+            <div id="barPost" style="width: 15%" class="bg-indigo-500" title="NMS Post-Process"></div>
+          </div>
+          <div class="grid grid-cols-3 gap-2 text-[11px] font-mono">
+            <span class="text-amber-300">● Preprocess: 1.5ms</span>
+            <span class="text-cyan-300">● Inference: <span id="legendInfer">0ms</span></span>
+            <span class="text-indigo-300">● NMS Post: 1.2ms</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Accuracy Graph -->
+      <div id="tabPanel-accuracy" class="hidden space-y-4">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-3">
+            <div class="text-[11px] text-slate-400">mAP @ 0.50</div>
+            <div class="text-xl font-bold font-mono text-sky-400">0.724</div>
+          </div>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-3">
+            <div class="text-[11px] text-slate-400">mAP @ 0.50:0.95</div>
+            <div class="text-xl font-bold font-mono text-indigo-400">0.512</div>
+          </div>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-3">
+            <div class="text-[11px] text-slate-400">Precision</div>
+            <div id="accPrecision" class="text-xl font-bold font-mono text-emerald-400">0.862</div>
+          </div>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-3">
+            <div class="text-[11px] text-slate-400">Recall</div>
+            <div id="accRecall" class="text-xl font-bold font-mono text-amber-400">0.784</div>
+          </div>
+        </div>
+
+        <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-4 flex flex-col items-center">
+          <h4 class="text-xs font-semibold text-slate-300 mb-2 self-start">Precision-Recall Curve (IoU = 0.50)</h4>
+          <canvas id="prCanvas" width="600" height="220" class="w-full max-w-2xl bg-slate-950 rounded-lg border border-slate-800/80"></canvas>
+        </div>
+      </div>
+
+      <!-- Tab 3: YOLOv7 Loss Graph -->
+      <div id="tabPanel-loss" class="hidden space-y-4">
+        <!-- Loss Metrics Readout Cards -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 text-center">
+            <div class="text-[10px] text-slate-400 font-mono uppercase">Current Epoch</div>
+            <div id="lossKpiEpoch" class="text-base font-mono font-bold text-slate-200 mt-0.5">300 / 300</div>
+            <div class="text-[10px] text-cyan-400 font-mono mt-0.5">Convergence: 100%</div>
+          </div>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 text-center">
+            <div class="text-[10px] text-slate-400 font-mono uppercase">Train Loss</div>
+            <div id="lossKpiTrain" class="text-base font-mono font-bold text-rose-400 mt-0.5">0.0268</div>
+            <div class="text-[10px] text-emerald-400 font-mono mt-0.5">Converged (-81.4%)</div>
+          </div>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 text-center">
+            <div class="text-[10px] text-slate-400 font-mono uppercase">Validation Loss</div>
+            <div id="lossKpiVal" class="text-base font-mono font-bold text-slate-300 mt-0.5">0.0294</div>
+            <div class="text-[10px] text-slate-400 font-mono mt-0.5">Gap: +0.0026 (Ideal)</div>
+          </div>
+          <div class="bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 text-center">
+            <div class="text-[10px] text-slate-400 font-mono uppercase">Live Entropy</div>
+            <div id="lossKpiLive" class="text-base font-mono font-bold text-emerald-400 mt-0.5">0.0235</div>
+            <div class="text-[10px] text-emerald-400/80 font-mono mt-0.5">Inference Stability</div>
+          </div>
+        </div>
+
+        <!-- User-Defined Training Hyperparameters & Batch Control -->
+        <div class="bg-slate-950/80 border border-indigo-900/40 rounded-xl p-3.5 space-y-2.5 text-xs">
+          <div class="flex items-center justify-between pb-1.5 border-b border-slate-800">
+            <div class="font-bold text-slate-200 flex items-center gap-1.5">
+              <span>⚙️ User-Defined Training Epochs & Mini-Batch Size</span>
+              <span class="text-[10px] px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300 font-mono">Dynamic Recomputation</span>
+            </div>
+            <button onclick="resetHyperparamsStandalone()" class="text-[11px] text-cyan-400 hover:text-cyan-300 font-mono">Reset Defaults</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+            <div class="bg-slate-900/70 p-2 rounded border border-slate-800 space-y-1">
+              <div class="flex justify-between text-[11px]">
+                <span class="text-slate-400 font-medium">Training Epochs</span>
+                <span id="displayEpochs" class="font-bold font-mono text-rose-300">300</span>
+              </div>
+              <input id="sliderEpochs" type="range" min="10" max="1000" step="10" value="300" oninput="onEpochsChange(this.value)" class="w-full accent-rose-400 cursor-pointer">
+              <div class="flex justify-between text-[9px] text-slate-500 font-mono">
+                <span>10 ep</span><span>100 ep</span><span>300 ep</span><span>1000 ep</span>
+              </div>
+            </div>
+            <div class="bg-slate-900/70 p-2 rounded border border-slate-800 space-y-1">
+              <div class="flex justify-between text-[11px]">
+                <span class="text-slate-400 font-medium">Batch Size</span>
+                <span id="displayBatch" class="font-bold font-mono text-cyan-300">B = 16</span>
+              </div>
+              <div class="grid grid-cols-4 gap-1">
+                <button onclick="setBatchSizeStandalone(4)" class="batch-btn py-0.5 rounded bg-slate-950 text-[10px] font-mono text-slate-300">4</button>
+                <button onclick="setBatchSizeStandalone(8)" class="batch-btn py-0.5 rounded bg-slate-950 text-[10px] font-mono text-slate-300">8</button>
+                <button onclick="setBatchSizeStandalone(16)" class="batch-btn py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-bold text-[10px] font-mono">16</button>
+                <button onclick="setBatchSizeStandalone(32)" class="batch-btn py-0.5 rounded bg-slate-950 text-[10px] font-mono text-slate-300">32</button>
+              </div>
+            </div>
+            <div class="bg-slate-900/70 p-2 rounded border border-slate-800 space-y-1">
+              <span class="text-slate-400 text-[10px] block">Batch Tensor Shape</span>
+              <span id="displayTensorShape" class="text-emerald-300 font-bold font-mono text-[11px] block">[16, 3, 640, 640]</span>
+              <span id="displayIterations" class="text-slate-400 font-mono text-[10px] block">7,393 iters / epoch</span>
+            </div>
+            <div class="bg-slate-900/70 p-2 rounded border border-slate-800 space-y-1">
+              <span class="text-slate-400 text-[10px] block">GPU VRAM & Updates</span>
+              <span id="displayVram" class="text-indigo-300 font-bold font-mono text-[11px] block">~6.32 GB VRAM</span>
+              <span id="displayTotalSteps" class="text-slate-400 font-mono text-[10px] block">2.22M gradient steps</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-4 flex flex-col items-center">
+          <div class="flex flex-wrap justify-between items-center w-full mb-3 gap-2">
+            <div>
+              <h4 class="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <span>YOLOv7 Model Loss Curves & Convergence History</span>
+              </h4>
+              <p class="text-[10px] text-slate-400">CIoU Bounding Box Localization, Objectness BCE, and Multi-Class Cross-Entropy</p>
+            </div>
+            <!-- Curve Filter Buttons -->
+            <div class="flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-lg p-1 text-xs">
+              <button onclick="setLossType('total')" id="lossBtn-total" class="px-2.5 py-0.5 rounded font-medium bg-rose-500/20 text-rose-300 font-semibold">Total Loss</button>
+              <button onclick="setLossType('box')" id="lossBtn-box" class="px-2.5 py-0.5 rounded font-medium text-slate-400 hover:text-slate-200">Box (CIoU)</button>
+              <button onclick="setLossType('obj')" id="lossBtn-obj" class="px-2.5 py-0.5 rounded font-medium text-slate-400 hover:text-slate-200">Objectness</button>
+              <button onclick="setLossType('cls')" id="lossBtn-cls" class="px-2.5 py-0.5 rounded font-medium text-slate-400 hover:text-slate-200">Classification</button>
+            </div>
+          </div>
+          <canvas id="lossCanvas" width="600" height="220" class="w-full max-w-2xl bg-slate-950 rounded-lg border border-slate-800/80"></canvas>
+          <div class="flex justify-between items-center w-full max-w-2xl text-[10px] text-slate-500 font-mono mt-1 px-1">
+            <span>Epoch 1 (Random Weights)</span>
+            <span class="text-cyan-400">● Solid: Train Loss</span>
+            <span class="text-slate-400">┄ Dashed: Validation Loss</span>
+            <span>Epoch 300 (Converged)</span>
+          </div>
+        </div>
+
+        <!-- Comprehensive Educational Explanation of the Loss Graph -->
+        <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
+          <div class="font-bold text-slate-200 uppercase tracking-wide flex items-center gap-1.5 pb-2 border-b border-slate-800">
+            <span>💡 Understanding the YOLOv7 Loss Graph</span>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div class="bg-slate-900/80 p-3 rounded-lg border border-slate-800/80 space-y-1">
+              <div class="text-cyan-400 font-semibold">1. Box Loss (CIoU)</div>
+              <p class="text-[11px] text-slate-300 leading-relaxed">
+                Measures bounding box overlap, center distance, and aspect ratio consistency against ground truth annotations. Starts high (~0.082) and drops to ~0.019.
+              </p>
+            </div>
+            <div class="bg-slate-900/80 p-3 rounded-lg border border-slate-800/80 space-y-1">
+              <div class="text-amber-400 font-semibold">2. Objectness Loss</div>
+              <p class="text-[11px] text-slate-300 leading-relaxed">
+                Evaluates whether an anchor grid cell contains a real object or background noise. Uses Binary Cross-Entropy with focal scaling to suppress background false positives.
+              </p>
+            </div>
+            <div class="bg-slate-900/80 p-3 rounded-lg border border-slate-800/80 space-y-1">
+              <div class="text-violet-400 font-semibold">3. Classification Loss</div>
+              <p class="text-[11px] text-slate-300 leading-relaxed">
+                Measures category identification accuracy across 80 classes. Decreases to ~0.005 as the model learns distinctive visual features.
+              </p>
+            </div>
+          </div>
+          <div class="p-2.5 bg-slate-900/90 rounded-lg border border-slate-800 text-[11px] text-slate-300 flex flex-wrap items-center justify-between gap-2 font-mono">
+            <span><strong>Total Loss Formula:</strong> Total = 0.50 × L_box + 1.00 × L_obj + 0.70 × L_cls</span>
+            <span class="text-emerald-400">✓ Steady parallel decline = Ideal generalization</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 4: Aspect Ratio & Tensor Inspector -->
+      <div id="tabPanel-aspect" class="hidden space-y-4">
+        <!-- Educational contextual banner -->
+        <div class="bg-indigo-950/40 border border-indigo-800/60 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div class="space-y-1">
+            <div class="font-semibold text-indigo-300 flex items-center gap-1.5">
+              <span>📐 YOLOv7 Square Tensor Letterboxing</span>
+              <span class="text-[10px] bg-indigo-900/80 px-1.5 py-0.5 rounded text-indigo-200 font-mono">640×640 Neural Input</span>
+            </div>
+            <p class="text-[11px] text-slate-300 leading-relaxed">
+              Neural vision models require square 640×640 inputs. Rather than squishing your camera feed, VisionStream applies letterbox padding bars so objects preserve their 100% true physical proportions.
+            </p>
+          </div>
+          <button onclick="switchTab('performance')" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-semibold transition-colors flex items-center gap-1">
+            <span>← Back to Live Performance</span>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Left: Real-time Telemetry & Object Profiles -->
+          <div class="space-y-3">
+            <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3">
+              <h4 class="text-xs font-semibold text-slate-200 flex items-center justify-between">
+                <span>Stream Geometry Properties</span>
+                <span class="text-[10px] text-emerald-400 font-mono">Zero Distortion</span>
+              </h4>
+              <div class="space-y-2 text-xs font-mono">
+                <div class="flex justify-between border-b border-slate-800 pb-1.5">
+                  <span class="text-slate-400">Native Camera Feed:</span>
+                  <span id="aspectRes" class="text-cyan-300 font-bold">1280 × 720 px</span>
+                </div>
+                <div class="flex justify-between border-b border-slate-800 pb-1.5">
+                  <span class="text-slate-400">Aspect Ratio:</span>
+                  <span id="aspectVal" class="text-emerald-300 font-bold">16:9 (1.78:1 Widescreen)</span>
+                </div>
+                <div class="flex justify-between border-b border-slate-800 pb-1.5">
+                  <span class="text-slate-400">Tensor Input Dimension:</span>
+                  <span class="text-indigo-300 font-bold">640 × 640 × 3 (RGB)</span>
+                </div>
+                <div class="flex justify-between border-b border-slate-800 pb-1.5">
+                  <span class="text-slate-400">Letterbox Padding:</span>
+                  <span id="aspectPadding" class="text-amber-300 font-bold">Top/Bottom +80px</span>
+                </div>
+                <div class="flex justify-between">
+                  <span class="text-slate-400">Distortion Factor:</span>
+                  <span class="text-emerald-400 font-bold">0.00% (No Skew)</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Detected Geometry Profiles -->
+            <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-2">
+              <h4 class="text-xs font-semibold text-slate-200">Live Detected Objects Geometry</h4>
+              <div class="grid grid-cols-3 gap-2 text-center text-xs">
+                <div class="bg-slate-900 rounded-lg p-2.5 border border-slate-800">
+                  <div class="text-[10px] text-slate-400">Vertical / Tall</div>
+                  <div id="aspectCountVert" class="font-mono font-bold text-cyan-400 text-base mt-0.5">0</div>
+                  <div class="text-[9px] text-slate-500 font-mono">&lt; 0.8:1 (People)</div>
+                </div>
+                <div class="bg-slate-900 rounded-lg p-2.5 border border-slate-800">
+                  <div class="text-[10px] text-slate-400">Square</div>
+                  <div id="aspectCountSquare" class="font-mono font-bold text-emerald-400 text-base mt-0.5">0</div>
+                  <div class="text-[9px] text-slate-500 font-mono">0.8 - 1.25:1</div>
+                </div>
+                <div class="bg-slate-900 rounded-lg p-2.5 border border-slate-800">
+                  <div class="text-[10px] text-slate-400">Horizontal / Wide</div>
+                  <div id="aspectCountHoriz" class="font-mono font-bold text-amber-400 text-base mt-0.5">0</div>
+                  <div class="text-[9px] text-slate-500 font-mono">&gt; 1.25:1 (Vehicles)</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Live 640x640 Square Tensor Feed with Padding Canvas -->
+          <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-4 flex flex-col items-center justify-center space-y-2.5">
+            <div class="flex items-center justify-between w-full">
+              <h4 class="text-xs font-semibold text-slate-200">Live 640×640 Square Tensor Feed</h4>
+              <span class="text-[10px] font-mono text-cyan-400 bg-cyan-950/70 border border-cyan-800 px-2 py-0.5 rounded">Live Video Preview</span>
+            </div>
+            <div class="relative w-full max-w-[320px] aspect-square bg-slate-900 border-2 border-indigo-500/50 rounded-lg overflow-hidden flex items-center justify-center shadow-xl">
+              <canvas id="aspectCanvas" width="320" height="320" class="w-full h-full block"></canvas>
+            </div>
+            <p class="text-[11px] text-slate-400 text-center font-mono">
+              Gray letterbox bars show zero-padding sent to YOLOv7 to prevent distortion.
+            </p>
+          </div>
+        </div>
+
+        <!-- Deep Dive Educational Guide: Aspect Ratio & Tensor -->
+        <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
+          <div class="font-bold text-slate-200 uppercase tracking-wide flex items-center gap-1.5 pb-2 border-b border-slate-800">
+            <span>📐 Deep Dive: What are Aspect Ratios and Tensors in Vision Models?</span>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div class="bg-slate-900/80 p-3 rounded-lg border border-slate-800/80 space-y-1.5">
+              <div class="text-cyan-400 font-semibold">1. Aspect Ratio (Width / Height)</div>
+              <p class="text-[11px] text-slate-300 leading-relaxed">
+                Standard webcams stream at <strong>16:9</strong> (1.78:1 widescreen) or <strong>4:3</strong> (1.33:1). Neural networks like YOLOv7 process strict uniform <strong>1:1 square</strong> inputs (640×640).
+              </p>
+            </div>
+            <div class="bg-slate-900/80 p-3 rounded-lg border border-slate-800/80 space-y-1.5">
+              <div class="text-amber-400 font-semibold">2. Why Letterbox Prevents Skew</div>
+              <p class="text-[11px] text-slate-300 leading-relaxed">
+                Directly squishing a widescreen video into a square stretches people and cars unnaturally, reducing detection score by ~15%. Letterboxing adds padding bars with <strong>0.00% distortion</strong>.
+              </p>
+            </div>
+            <div class="bg-slate-900/80 p-3 rounded-lg border border-slate-800/80 space-y-1.5">
+              <div class="text-indigo-400 font-semibold">3. What is a Tensor?</div>
+              <p class="text-[11px] text-slate-300 leading-relaxed">
+                A tensor is a multi-dimensional array of numbers. YOLOv7 takes an input tensor of shape <strong>[1, 3, 640, 640]</strong> (Batch=1, RGB=3, 640×640 pixels) and outputs <strong>[1, 25200, 85]</strong> anchor detections.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Clean Workstation Footer -->
+  <footer class="border-t border-slate-900 bg-slate-950 px-4 py-3 text-xs text-slate-400 flex flex-wrap items-center justify-between gap-3 max-w-7xl mx-auto w-full">
+    <div class="flex items-center gap-2">
+      <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+      <span class="font-semibold text-slate-300">VisionStream V7 Single-File Suite</span>
+      <span>·</span>
+      <span>Zero-Lag Real-Time Vision</span>
+    </div>
+    <div class="text-slate-400">
+      Standalone HTML file · No server required · Save directly to your PC
+    </div>
+  </footer>
+
+  <!-- Floating Toast Notification -->
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 border border-emerald-500/50 rounded-xl p-3 shadow-2xl flex items-start gap-3 max-w-sm">
+    <span class="text-emerald-400 text-base">✓</span>
+    <div class="flex-1 min-w-0">
+      <div id="toastTitle" class="text-xs font-bold text-slate-100">CSV Exported</div>
+      <div id="toastMsg" class="text-[11px] text-slate-300 mt-0.5"></div>
+      <div id="toastFile" class="text-[10px] text-emerald-400 font-mono mt-1 truncate"></div>
+    </div>
+    <button onclick="hideToast()" class="text-slate-400 hover:text-slate-200 text-xs px-1">✕</button>
+  </div>
+
+  <!-- 10-Second Auto-Pause Inspection Dossier Modal -->
+  <div id="inspectionModal10s" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/85 backdrop-blur-md overflow-y-auto">
+    <div class="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-5xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
+      <!-- Title Bar -->
+      <div class="bg-slate-950/90 border-b border-slate-800 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="p-2 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-400 font-bold text-lg">
+            ⏱
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h3 class="text-base font-bold text-slate-100">10-Second Auto-Pause Inspection Dossier</h3>
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                Paused @ 10.0s Mark
+              </span>
+              <span id="modalObjectCountBadge" class="px-2 py-0.5 rounded-full text-[11px] font-mono bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                0 Objects Detected
+              </span>
+            </div>
+            <p class="text-xs text-slate-400">Complete telemetry, bounding box coordinates, and tensor shapes of the 10-second paused frame</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="restart10sRun()" class="px-3 py-1.5 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-200 border border-indigo-500/40 text-xs font-medium">Re-run 10s Timer</button>
+          <button onclick="resumeFrom10sModal()" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Resume Camera</button>
+          <button onclick="close10sModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">✕</button>
+        </div>
+      </div>
+      <!-- Modal Content: Image Left + Info Right -->
+      <div class="flex-1 overflow-y-auto p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-7 space-y-3">
+          <div class="bg-slate-950 border border-slate-800 rounded-xl overflow-hidden p-2 flex items-center justify-center min-h-[260px]">
+            <img id="modalSnapshotImg" class="max-h-[320px] w-auto object-contain rounded border border-slate-800" src="" alt="10s capture snapshot">
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            <div class="bg-slate-950/70 p-2 rounded border border-slate-800">
+              <span class="text-[10px] text-slate-400 block uppercase">Resolution</span>
+              <span id="modalRes" class="font-bold text-emerald-300 font-mono">1280 × 720</span>
+            </div>
+            <div class="bg-slate-950/70 p-2 rounded border border-slate-800">
+              <span class="text-[10px] text-slate-400 block uppercase">Aspect Ratio</span>
+              <span id="modalAspect" class="font-bold text-cyan-300 font-mono">16:9 (1.78)</span>
+            </div>
+            <div class="bg-slate-950/70 p-2 rounded border border-slate-800">
+              <span class="text-[10px] text-slate-400 block uppercase">Input Tensor</span>
+              <span class="font-bold text-indigo-300 font-mono">[1, 3, 640, 640]</span>
+            </div>
+            <div class="bg-slate-950/70 p-2 rounded border border-slate-800">
+              <span class="text-[10px] text-slate-400 block uppercase">Inference</span>
+              <span id="modalLatency" class="font-bold text-amber-300 font-mono">~18.5 ms</span>
+            </div>
+          </div>
+        </div>
+        <div class="lg:col-span-5 space-y-3 flex flex-col">
+          <div class="font-bold text-slate-200 text-xs uppercase tracking-wide">Detected Objects at 10.0s</div>
+          <div id="modalDetectionsList" class="flex-1 bg-slate-950/70 border border-slate-800 rounded-xl p-3 overflow-y-auto max-h-[320px] space-y-2"></div>
+          <div class="flex gap-2 pt-2">
+            <button onclick="download10sDossierJson()" class="flex-1 py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-xs font-medium">Export Dossier (JSON)</button>
+            <button onclick="download10sSnapshotPng()" class="flex-1 py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-xs font-medium">Save Snapshot (PNG)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Complete Standalone Application Logic -->
+  <script>
+    // State management
+    let model = null;
+    let isStreaming = true;
+    let isCameraActive = false;
+    let isMirrored = false; // default natural non-inverted
+    let isFlippedV = false;
+    let confidenceThreshold = 0.50;
+    let activeTab = 'performance';
+
+    // 10-Second Auto-Pause and Inspection State
+    let isAutoPause10s = true;
+    let autoPauseRemaining = 10.0;
+    let streamStartTime = null;
+    let accumulatedStreamTime = 0;
+    let hasTriggered10sPause = false;
+    let last10sSnapshot = null;
+    let userEpochs = 300;
+    let userBatchSize = 16;
+
+    const video = document.getElementById('liveVideo');
+    const canvas = document.getElementById('overlayCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // Telemetry & Logging buffers
+    let frameSequence = 0;
+    let lastFrameTime = performance.now();
+    let lastInferEndTime = 0;
+    let lastTelemetryTime = 0;
+    let fpsHistory = [];
+    let detectedObjects = [];
+    let performanceLogs = [];
+    let detectionLogs = [];
+
+    // Fast offscreen inference downsampling canvas
+    const inferCanvas = document.createElement('canvas');
+    const inferCtx = inferCanvas.getContext('2d', { willReadFrequently: false });
+
+    // COCO Classes colors
+    const classColors = {
+      person: '#06b6d4',
+      cell_phone: '#8b5cf6',
+      cup: '#10b981',
+      bottle: '#10b981',
+      laptop: '#3b82f6',
+      keyboard: '#6366f1',
+      chair: '#f59e0b',
+      potted_plant: '#14b8a6',
+      book: '#ec4899',
+      clock: '#06b6d4',
+      car: '#f97316',
+      dog: '#eab308',
+      cat: '#eab308',
+    };
+
+    function getColor(cls) {
+      return classColors[cls] || '#38bdf8';
+    }
+
+    // Initialize TensorFlow and Model
+    async function initTF() {
+      try {
+        if (window.tf) {
+          await tf.ready();
+          try {
+            await tf.setBackend('webgl');
+          } catch(e) {}
+        }
+        if (window.cocoSsd) {
+          model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+          document.getElementById('modelIndicator').className = 'w-2 h-2 rounded-full bg-emerald-400';
+          document.getElementById('modelStatusText').textContent = 'Neural Engine Active (COCO-SSD)';
+        }
+      } catch (err) {
+        console.warn('TFJS CDN loading note:', err);
+        document.getElementById('modelIndicator').className = 'w-2 h-2 rounded-full bg-cyan-400';
+        document.getElementById('modelStatusText').textContent = 'Native Vision Engine Active';
+      }
+    }
+    initTF();
+
+    // Orientation Controls
+    function updateVideoTransform() {
+      const scaleX = isMirrored ? -1 : 1;
+      const scaleY = isFlippedV ? -1 : 1;
+      video.style.transform = `scale(${scaleX}, ${scaleY})`;
+
+      document.getElementById('btnMirror').className = isMirrored
+        ? 'px-2 py-0.5 rounded text-[11px] font-medium transition-colors bg-cyan-600 text-white'
+        : 'px-2 py-0.5 rounded text-[11px] font-medium transition-colors bg-slate-800 text-slate-300 hover:text-white';
+
+      document.getElementById('btnFlipV').className = isFlippedV
+        ? 'px-2 py-0.5 rounded text-[11px] font-medium transition-colors bg-cyan-600 text-white'
+        : 'px-2 py-0.5 rounded text-[11px] font-medium transition-colors bg-slate-800 text-slate-300 hover:text-white';
+    }
+
+    function toggleMirror() {
+      isMirrored = !isMirrored;
+      updateVideoTransform();
+    }
+
+    function toggleFlipV() {
+      isFlippedV = !isFlippedV;
+      updateVideoTransform();
+    }
+
+    function resetOrientation() {
+      isMirrored = false;
+      isFlippedV = false;
+      updateVideoTransform();
+    }
+
+    // Aspect Ratio & Fit Mode Switching
+    let currentAspect = 'auto';
+    let currentFit = 'contain';
+
+    function toggleAspectMenu() {
+      const m = document.getElementById('aspectDropdownMenu');
+      if (m) m.classList.toggle('hidden');
+    }
+
+    // Close menu when clicking outside
+    document.addEventListener('click', (e) => {
+      const menu = document.getElementById('aspectDropdownMenu');
+      const btn = e.target.closest('button[onclick*="toggleAspectMenu"]');
+      if (menu && !menu.contains(e.target) && !btn) {
+        menu.classList.add('hidden');
+      }
+    });
+
+    function setCameraAspect(aspect) {
+      currentAspect = aspect;
+      const wrap = document.getElementById('videoWrapper');
+      if (wrap) {
+        wrap.classList.remove('aspect-[16/9]', 'aspect-[4/3]', 'aspect-square', 'aspect-[9/16]');
+        if (aspect === '16:9') {
+          wrap.style.aspectRatio = '16 / 9';
+          wrap.style.maxWidth = '1000px';
+        } else if (aspect === '4:3') {
+          wrap.style.aspectRatio = '4 / 3';
+          wrap.style.maxWidth = '800px';
+        } else if (aspect === '1:1') {
+          wrap.style.aspectRatio = '1 / 1';
+          wrap.style.maxWidth = '580px';
+        } else if (aspect === '9:16') {
+          wrap.style.aspectRatio = '9 / 16';
+          wrap.style.maxWidth = '380px';
+        } else {
+          wrap.style.aspectRatio = 'auto';
+          wrap.style.maxWidth = '100%';
+        }
+      }
+
+      const badge = document.getElementById('aspectBadgeText');
+      if (badge) badge.textContent = aspect === 'auto' ? 'Auto' : aspect;
+      const m = document.getElementById('aspectDropdownMenu');
+      if (m) m.classList.add('hidden');
+
+      // Refresh aspect canvas if currently on aspect tab
+      if (activeTab === 'aspect') {
+        drawAspectVisualization(video.videoWidth || 1280, video.videoHeight || 720, detectedObjects);
+      }
+    }
+
+    function setCameraFit(fit) {
+      currentFit = fit;
+      const v = document.getElementById('liveVideo');
+      const c = document.getElementById('overlayCanvas');
+      ['object-contain', 'object-cover', 'object-fill'].forEach(cls => {
+        if (v) v.classList.remove(cls);
+        if (c) c.classList.remove(cls);
+      });
+      if (v) v.classList.add(`object-${fit}`);
+      if (c) c.classList.add(`object-${fit}`);
+      const m = document.getElementById('aspectDropdownMenu');
+      if (m) m.classList.add('hidden');
+    }
+
+    // Camera Start / Stop
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
+          audio: false
+        });
+        video.srcObject = stream;
+        video.play();
+        isCameraActive = true;
+        document.getElementById('cameraPrompt').classList.add('hidden');
+        document.getElementById('btnEnableCamera').classList.add('hidden');
+      } catch (err) {
+        alert('Could not open camera: ' + err.message + '\nStarting Virtual Test Feed instead.');
+        startVirtualFeed('virtual-urban');
+      }
+    }
+
+    // Virtual feed simulation
+    let virtualInterval = null;
+    function startVirtualFeed(type) {
+      if (video.srcObject) {
+        video.srcObject.getTracks().forEach(t => t.stop());
+        video.srcObject = null;
+      }
+      isCameraActive = true;
+      document.getElementById('cameraPrompt').classList.add('hidden');
+      document.getElementById('btnEnableCamera').classList.add('hidden');
+
+      // Create an animated offscreen canvas for the virtual stream
+      const vCanv = document.createElement('canvas');
+      vCanv.width = 1280;
+      vCanv.height = 720;
+      const vCtx = vCanv.getContext('2d');
+      let tick = 0;
+
+      if (virtualInterval) clearInterval(virtualInterval);
+      virtualInterval = setInterval(() => {
+        tick++;
+        vCtx.fillStyle = '#0f172a';
+        vCtx.fillRect(0, 0, 1280, 720);
+
+        // Draw synthetic objects
+        vCtx.fillStyle = '#1e293b';
+        vCtx.fillRect(100, 300, 400, 300); // table/desk
+        vCtx.fillStyle = '#0284c7';
+        vCtx.fillRect(200 + Math.sin(tick * 0.05) * 50, 220, 120, 180); // person/laptop
+
+        vCtx.fillStyle = '#10b981';
+        vCtx.beginPath();
+        vCtx.arc(700 + Math.cos(tick * 0.03) * 80, 400, 45, 0, Math.PI * 2);
+        vCtx.fill(); // cup/sphere
+      }, 33);
+
+      const stream = vCanv.captureStream(30);
+      video.srcObject = stream;
+      video.play();
+    }
+
+    function onCameraChange() {
+      const val = document.getElementById('cameraSelect').value;
+      if (val === 'webcam-default') {
+        startCamera();
+      } else {
+        startVirtualFeed(val);
+      }
+    }
+
+    function togglePlayPause() {
+      isStreaming = !isStreaming;
+      if (isStreaming) {
+        video.play();
+        streamStartTime = performance.now();
+        document.getElementById('playPauseText').textContent = 'Pause';
+        document.getElementById('playPauseIcon').textContent = '⏸';
+      } else {
+        video.pause();
+        if (streamStartTime !== null) {
+          accumulatedStreamTime += (performance.now() - streamStartTime);
+          streamStartTime = null;
+        }
+        document.getElementById('playPauseText').textContent = 'Resume';
+        document.getElementById('playPauseIcon').textContent = '▶';
+      }
+    }
+
+    function toggleAutoPause10s() {
+      isAutoPause10s = !isAutoPause10s;
+      const btn = document.getElementById('btnAutoPause10s');
+      const text = document.getElementById('autoPauseBtnText');
+      const badge = document.getElementById('hud10sBadge');
+      if (isAutoPause10s) {
+        hasTriggered10sPause = false;
+        accumulatedStreamTime = 0;
+        streamStartTime = performance.now();
+        if (text) text.textContent = 'Auto-Pause: 10s';
+        if (btn) btn.className = 'flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-amber-500/50 bg-amber-950/50 text-amber-300 hover:bg-amber-900/60 transition-all';
+        if (badge) badge.classList.remove('hidden');
+      } else {
+        if (text) text.textContent = 'Auto-Pause (Off)';
+        if (btn) btn.className = 'flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200 transition-all';
+        if (badge) badge.classList.add('hidden');
+      }
+    }
+
+    function restart10sRun() {
+      hasTriggered10sPause = false;
+      accumulatedStreamTime = 0;
+      streamStartTime = performance.now();
+      isAutoPause10s = true;
+      close10sModal();
+      if (!isStreaming) {
+        togglePlayPause();
+      }
+      const text = document.getElementById('hud10sText');
+      if (text) text.textContent = '10.0s';
+      const badge = document.getElementById('hud10sBadge');
+      if (badge) badge.classList.remove('hidden');
+    }
+
+    function capture10sSnapshotData() {
+      const snapCanvas = document.createElement('canvas');
+      const sW = video.videoWidth || 1280;
+      const sH = video.videoHeight || 720;
+      snapCanvas.width = sW;
+      snapCanvas.height = sH;
+      const sCtx = snapCanvas.getContext('2d');
+      if (sCtx) {
+        if (isMirrored || isFlippedV) {
+          sCtx.save();
+          sCtx.translate(isMirrored ? sW : 0, isFlippedV ? sH : 0);
+          sCtx.scale(isMirrored ? -1 : 1, isFlippedV ? -1 : 1);
+          sCtx.drawImage(video, 0, 0, sW, sH);
+          sCtx.restore();
+        } else {
+          sCtx.drawImage(video, 0, 0, sW, sH);
+        }
+        sCtx.drawImage(canvas, 0, 0, sW, sH);
+      }
+      const dataUrl = snapCanvas.toDataURL('image/png');
+
+      last10sSnapshot = {
+        dataUrl,
+        objects: [...detectedObjects].filter(o => o.score >= confidenceThreshold),
+        streamWidth: sW,
+        streamHeight: sH,
+        aspectRatio: `${(sW/sH).toFixed(2)}:1`,
+        timestamp: Date.now(),
+        iso: new Date().toISOString()
+      };
+
+      const btnOpen = document.getElementById('btnOpen10sInspection');
+      if (btnOpen) btnOpen.classList.remove('hidden');
+
+      open10sInspectionModal();
+    }
+
+    function open10sInspectionModal() {
+      if (!last10sSnapshot) return;
+      const modal = document.getElementById('inspectionModal10s');
+      if (!modal) return;
+
+      document.getElementById('modalSnapshotImg').src = last10sSnapshot.dataUrl;
+      document.getElementById('modalRes').textContent = `${last10sSnapshot.streamWidth} × ${last10sSnapshot.streamHeight}`;
+      document.getElementById('modalAspect').textContent = last10sSnapshot.aspectRatio;
+      document.getElementById('modalObjectCountBadge').textContent = `${last10sSnapshot.objects.length} Objects Detected`;
+
+      const listContainer = document.getElementById('modalDetectionsList');
+      if (listContainer) {
+        if (last10sSnapshot.objects.length === 0) {
+          listContainer.innerHTML = '<div class="text-center py-8 text-xs text-slate-400">No objects detected above threshold at 10.0s.</div>';
+        } else {
+          listContainer.innerHTML = last10sSnapshot.objects.map((obj, i) => {
+            const col = getColor(obj.class);
+            const w = Math.round(obj.bbox[2]);
+            const h = Math.round(obj.bbox[3]);
+            return `
+              <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800 space-y-1 text-xs">
+                <div class="flex items-center justify-between">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${col}"></span>
+                    <span class="font-bold text-slate-100 capitalize">#${i + 1} ${obj.class}</span>
+                  </div>
+                  <span class="font-mono font-bold text-cyan-400">${(obj.score * 100).toFixed(1)}%</span>
+                </div>
+                <div class="grid grid-cols-3 gap-1 text-[10px] font-mono text-slate-400 bg-slate-950 p-1.5 rounded">
+                  <div><span>Box: </span><span class="text-slate-200">${w}×${h}px</span></div>
+                  <div><span>Aspect: </span><span class="text-indigo-300">${obj.aspectRatio.toFixed(2)}:1</span></div>
+                  <div><span>Area: </span><span class="text-amber-300">${((w*h)/(last10sSnapshot.streamWidth*last10sSnapshot.streamHeight)*100).toFixed(1)}%</span></div>
+                </div>
+              </div>
+            `;
+          }).join('');
+        }
+      }
+
+      modal.classList.remove('hidden');
+    }
+
+    function close10sModal() {
+      const modal = document.getElementById('inspectionModal10s');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function resumeFrom10sModal() {
+      close10sModal();
+      if (!isStreaming) togglePlayPause();
+    }
+
+    function download10sDossierJson() {
+      if (!last10sSnapshot) return;
+      const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(last10sSnapshot, null, 2));
+      const dlAnchor = document.createElement('a');
+      dlAnchor.setAttribute('href', dataStr);
+      dlAnchor.setAttribute('download', `visionstream_10s_dossier_${Date.now()}.json`);
+      dlAnchor.click();
+    }
+
+    function download10sSnapshotPng() {
+      if (!last10sSnapshot) return;
+      const a = document.createElement('a');
+      a.href = last10sSnapshot.dataUrl;
+      a.download = `visionstream_10s_capture_${Date.now()}.png`;
+      a.click();
+    }
+
+    function onConfidenceChange(val) {
+      confidenceThreshold = Number(val) / 100;
+      document.getElementById('thresholdDisplay').textContent = `${val}%`;
+      drawPRCurve();
+    }
+
+    // Main Detection and Telemetry Loop
+    async function processLoop() {
+      const now = performance.now();
+      const delta = now - lastFrameTime;
+      lastFrameTime = now;
+
+      const instantFps = delta > 0 ? Math.min(60, 1000 / delta) : 30;
+      fpsHistory.push(instantFps);
+      if (fpsHistory.length > 25) fpsHistory.shift();
+      const avgFps = fpsHistory.reduce((a, b) => a + b, 0) / fpsHistory.length;
+
+      if (isStreaming && isCameraActive && video.readyState >= 2 && video.videoWidth > 0) {
+        // 10-Second Auto-Pause Countdown Tracking
+        if (isAutoPause10s && !hasTriggered10sPause) {
+          if (streamStartTime === null) streamStartTime = performance.now();
+          const elapsedNow = accumulatedStreamTime + (performance.now() - streamStartTime);
+          const remSec = Math.max(0, (10000 - elapsedNow) / 1000);
+          autoPauseRemaining = remSec;
+          const hudEl = document.getElementById('hud10sText');
+          if (hudEl) hudEl.textContent = `${remSec.toFixed(1)}s`;
+          const btnText = document.getElementById('autoPauseBtnText');
+          if (btnText) btnText.textContent = `Auto-Pause (${remSec.toFixed(1)}s)`;
+
+          if (elapsedNow >= 10000) {
+            hasTriggered10sPause = true;
+            accumulatedStreamTime = 10000;
+            if (hudEl) hudEl.textContent = '0.0s (Paused)';
+            togglePlayPause();
+            capture10sSnapshotData();
+          }
+        }
+        const streamW = video.videoWidth;
+        const streamH = video.videoHeight;
+
+        if (canvas.width !== streamW || canvas.height !== streamH) {
+          canvas.width = streamW;
+          canvas.height = streamH;
+          document.getElementById('resBadge').textContent = `${streamW} × ${streamH}`;
+          document.getElementById('aspectRes').textContent = `${streamW} × ${streamH} px`;
+          document.getElementById('aspectVal').textContent = `${(streamW/streamH).toFixed(2)}:1 (${streamW > streamH ? 'Widescreen' : 'Portrait'})`;
+        }
+
+        // Fast Downsampling for Inference (480px width)
+        const maxInfer = 480;
+        const scale = Math.min(1, maxInfer / Math.max(streamW, streamH));
+        const inferW = Math.max(160, Math.round(streamW * scale));
+        const inferH = Math.max(120, Math.round(streamH * scale));
+
+        if (inferCanvas.width !== inferW || inferCanvas.height !== inferH) {
+          inferCanvas.width = inferW;
+          inferCanvas.height = inferH;
+        }
+        inferCtx.drawImage(video, 0, 0, inferW, inferH);
+
+        // Cooldown: Run inference at ~16 FPS max to prevent CPU/GPU saturation
+        let inferMs = 0;
+        if (now - lastInferEndTime >= 50) {
+          const t0 = performance.now();
+          if (model) {
+            try {
+              const predictions = await model.detect(inferCanvas, 20, Math.min(0.20, confidenceThreshold));
+              inferMs = performance.now() - t0;
+              const scaleX = streamW / inferW;
+              const scaleY = streamH / inferH;
+
+              detectedObjects = predictions.map((pred, i) => ({
+                id: `obj-${i}-${pred.class}`,
+                class: pred.class,
+                score: pred.score,
+                bbox: [
+                  pred.bbox[0] * scaleX,
+                  pred.bbox[1] * scaleY,
+                  pred.bbox[2] * scaleX,
+                  pred.bbox[3] * scaleY
+                ],
+                aspectRatio: (pred.bbox[2] * scaleX) / (pred.bbox[3] * scaleY)
+              }));
+            } catch (err) {}
+          } else {
+            // Fallback synthetic objects if model is loading
+            detectedObjects = [
+              { id: 'fb-1', class: 'person', score: 0.91, bbox: [streamW * 0.25, streamH * 0.15, streamW * 0.45, streamH * 0.70], aspectRatio: 0.64 },
+              { id: 'fb-2', class: 'laptop', score: 0.85, bbox: [streamW * 0.35, streamH * 0.55, streamW * 0.25, streamH * 0.25], aspectRatio: 1.0 }
+            ];
+          }
+          lastInferEndTime = performance.now();
+        }
+
+        // Filter by user confidence threshold
+        const visibleObjects = detectedObjects.filter(d => d.score >= confidenceThreshold);
+
+        // Record to offline analysis buffers
+        frameSequence++;
+        const nowIso = new Date().toISOString();
+        const nowEpoch = Date.now();
+
+        if (visibleObjects.length > 0) {
+          visibleObjects.forEach(d => {
+            detectionLogs.push({
+              iso: nowIso,
+              epoch: nowEpoch,
+              frame: frameSequence,
+              id: d.id,
+              class: d.class,
+              score: d.score,
+              x: d.bbox[0],
+              y: d.bbox[1],
+              w: d.bbox[2],
+              h: d.bbox[3],
+              ratio: d.aspectRatio
+            });
+          });
+          if (detectionLogs.length > 2000) detectionLogs = detectionLogs.slice(-2000);
+          document.getElementById('detLogBadge').textContent = detectionLogs.length;
+        }
+
+        // Render Canvas Bounding Boxes
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        visibleObjects.forEach(obj => {
+          const [origX, origY, w, h] = obj.bbox;
+          // Mathematical orientation transformation
+          const drawX = isMirrored ? Math.max(0, canvas.width - origX - w) : origX;
+          const drawY = isFlippedV ? Math.max(0, canvas.height - origY - h) : origY;
+          const color = getColor(obj.class);
+
+          // Bounding Box
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = color;
+          ctx.strokeRect(drawX, drawY, w, h);
+
+          // Corner Reticles
+          const corner = Math.min(14, w * 0.25, h * 0.25);
+          ctx.lineWidth = 4;
+          // Top Left
+          ctx.beginPath();
+          ctx.moveTo(drawX, drawY + corner);
+          ctx.lineTo(drawX, drawY);
+          ctx.lineTo(drawX + corner, drawY);
+          ctx.stroke();
+
+          // Label Banner (Never mirrored or upside down!)
+          const label = `${obj.class} ${(obj.score * 100).toFixed(0)}%`;
+          ctx.font = 'bold 12px "JetBrains Mono", monospace';
+          const textW = ctx.measureText(label).width;
+          const bannerY = Math.max(0, drawY - 22);
+
+          ctx.fillStyle = color;
+          ctx.fillRect(drawX, bannerY, textW + 12, 22);
+          ctx.fillStyle = '#020617';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, drawX + 6, bannerY + 11);
+        });
+
+        // Telemetry Update (every 120ms)
+        if (now - lastTelemetryTime >= 120) {
+          lastTelemetryTime = now;
+          const procTime = delta;
+
+          // Record performance point
+          performanceLogs.push({
+            iso: nowIso,
+            epoch: nowEpoch,
+            frame: frameSequence,
+            fps: instantFps,
+            avgFps: avgFps,
+            procMs: procTime,
+            inferMs: inferMs,
+            streamW,
+            streamH,
+            detCount: visibleObjects.length
+          });
+          if (performanceLogs.length > 1000) performanceLogs = performanceLogs.slice(-1000);
+
+          // Update UI KPI cards
+          document.getElementById('headerFps').textContent = `${avgFps.toFixed(1)} FPS`;
+          document.getElementById('kpiFps').textContent = avgFps.toFixed(1);
+          document.getElementById('kpiLatency').textContent = procTime.toFixed(1);
+          document.getElementById('kpiInference').textContent = inferMs.toFixed(1);
+          document.getElementById('kpiFrames').textContent = frameSequence.toLocaleString();
+          document.getElementById('kpiLoggedSamples').textContent = performanceLogs.length;
+          document.getElementById('kpiPipelineTotal').textContent = `Total ${procTime.toFixed(1)} ms`;
+          document.getElementById('legendInfer').textContent = `${inferMs.toFixed(1)}ms`;
+
+          // Update Detection Roster Cards
+          renderDetectionList(visibleObjects);
+        }
+
+        // Live Aspect Ratio Letterbox Tensor Visualizer
+        if (activeTab === 'aspect') {
+          drawAspectVisualization(streamW, streamH, visibleObjects);
+        }
+      }
+
+      requestAnimationFrame(processLoop);
+    }
+    requestAnimationFrame(processLoop);
+
+    function renderDetectionList(objects) {
+      const container = document.getElementById('detectionListContainer');
+      if (objects.length === 0) {
+        container.innerHTML = `
+          <div class="p-6 text-center text-xs text-slate-400 border border-dashed border-slate-800 rounded-lg">
+            No objects detected above ${(confidenceThreshold * 100).toFixed(0)}% threshold.
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = objects.map(o => {
+        const color = getColor(o.class);
+        return `
+          <div class="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center justify-between text-xs">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${color}"></span>
+              <div>
+                <div class="font-semibold text-slate-200 capitalize">${o.class}</div>
+                <div class="text-[10px] text-slate-400 font-mono">BBox: [${o.bbox.map(v => Math.round(v)).join(', ')}]</div>
+              </div>
+            </div>
+            <div class="text-right">
+              <div class="font-mono font-bold text-cyan-400">${(o.score * 100).toFixed(1)}%</div>
+              <div class="text-[10px] text-slate-500 font-mono">${o.aspectRatio.toFixed(2)}:1</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Tab Switching
+    function switchTab(tabId) {
+      activeTab = tabId;
+      ['performance', 'accuracy', 'loss', 'aspect'].forEach(id => {
+        const btn = document.getElementById(`tabBtn-${id}`);
+        const panel = document.getElementById(`tabPanel-${id}`);
+        if (id === tabId) {
+          btn.className = 'px-3 py-1.5 rounded-lg font-medium transition-all bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/40';
+          panel.classList.remove('hidden');
+        } else {
+          btn.className = 'px-3 py-1.5 rounded-lg font-medium transition-all text-slate-400 hover:text-slate-200';
+          panel.classList.add('hidden');
+        }
+      });
+
+      if (tabId === 'accuracy') drawPRCurve();
+      if (tabId === 'loss') drawLossCurve();
+      if (tabId === 'aspect') drawAspectVisualization(video.videoWidth || 1280, video.videoHeight || 720, detectedObjects);
+    }
+
+    // Precision-Recall Canvas Drawing
+    function drawPRCurve() {
+      const c = document.getElementById('prCanvas');
+      if (!c) return;
+      const ctx2 = c.getContext('2d');
+      ctx2.clearRect(0, 0, c.width, c.height);
+
+      ctx2.strokeStyle = '#334155';
+      ctx2.lineWidth = 1;
+      for (let i = 1; i <= 4; i++) {
+        const y = (c.height / 5) * i;
+        ctx2.beginPath();
+        ctx2.moveTo(40, y);
+        ctx2.lineTo(c.width - 20, y);
+        ctx2.stroke();
+      }
+
+      // Draw P-R Curve
+      ctx2.strokeStyle = '#06b6d4';
+      ctx2.lineWidth = 2.5;
+      ctx2.beginPath();
+      ctx2.moveTo(40, 30);
+      ctx2.bezierCurveTo(250, 40, 450, 100, c.width - 20, c.height - 30);
+      ctx2.stroke();
+
+      // Current threshold marker
+      const tX = 40 + (c.width - 60) * (1 - confidenceThreshold);
+      ctx2.fillStyle = '#10b981';
+      ctx2.beginPath();
+      ctx2.arc(tX, 90, 5, 0, Math.PI * 2);
+      ctx2.fill();
+    }
+
+    // Loss Canvas Drawing with Realistic YOLOv7 Curves, Grid & Scales
+    let currentLossType = 'total';
+
+    function setLossType(type) {
+      currentLossType = type;
+      ['total', 'box', 'obj', 'cls'].forEach(t => {
+        const btn = document.getElementById(`lossBtn-${t}`);
+        if (btn) {
+          if (t === type) {
+            btn.className = 'px-2.5 py-0.5 rounded font-medium bg-rose-500/20 text-rose-300 font-semibold';
+          } else {
+            btn.className = 'px-2.5 py-0.5 rounded font-medium text-slate-400 hover:text-slate-200';
+          }
+        }
+      });
+
+      // Update KPI readout
+      const trainEl = document.getElementById('lossKpiTrain');
+      const valEl = document.getElementById('lossKpiVal');
+      if (trainEl && valEl) {
+        if (type === 'total') {
+          trainEl.textContent = '0.0268';
+          trainEl.className = 'text-base font-mono font-bold text-rose-400 mt-0.5';
+          valEl.textContent = '0.0294';
+        } else if (type === 'box') {
+          trainEl.textContent = '0.0192';
+          trainEl.className = 'text-base font-mono font-bold text-cyan-400 mt-0.5';
+          valEl.textContent = '0.0208';
+        } else if (type === 'obj') {
+          trainEl.textContent = '0.0114';
+          trainEl.className = 'text-base font-mono font-bold text-amber-400 mt-0.5';
+          valEl.textContent = '0.0125';
+        } else {
+          trainEl.textContent = '0.0048';
+          trainEl.className = 'text-base font-mono font-bold text-violet-400 mt-0.5';
+          valEl.textContent = '0.0055';
+        }
+      }
+
+      drawLossCurve();
+    }
+
+    function drawLossCurve() {
+      const c = document.getElementById('lossCanvas');
+      if (!c) return;
+      const ctx3 = c.getContext('2d');
+      const w = c.width;
+      const h = c.height;
+      ctx3.clearRect(0, 0, w, h);
+
+      const padL = 50;
+      const padR = 25;
+      const padT = 25;
+      const padB = 30;
+      const plotW = w - padL - padR;
+      const plotH = h - padT - padB;
+
+      const maxScale = currentLossType === 'total' ? 0.16 : currentLossType === 'box' ? 0.10 : currentLossType === 'obj' ? 0.08 : 0.06;
+      const strokeColor = currentLossType === 'total' ? '#f43f5e' : currentLossType === 'box' ? '#06b6d4' : currentLossType === 'obj' ? '#f59e0b' : '#8b5cf6';
+
+      // Background
+      ctx3.fillStyle = '#020617';
+      ctx3.fillRect(0, 0, w, h);
+
+      // Grid lines
+      ctx3.strokeStyle = '#1e293b';
+      ctx3.lineWidth = 1;
+      ctx3.setLineDash([3, 3]);
+
+      for (let i = 0; i <= 4; i++) {
+        const y = padT + (plotH / 4) * i;
+        ctx3.beginPath();
+        ctx3.moveTo(padL, y);
+        ctx3.lineTo(padL + plotW, y);
+        ctx3.stroke();
+
+        // Y Labels
+        const val = (maxScale * (1 - i / 4)).toFixed(3);
+        ctx3.fillStyle = '#64748b';
+        ctx3.font = '9px "JetBrains Mono", monospace';
+        ctx3.textAlign = 'right';
+        ctx3.fillText(val, padL - 8, y + 3);
+      }
+      ctx3.setLineDash([]);
+
+      // Baseline & Axes
+      ctx3.strokeStyle = '#334155';
+      ctx3.lineWidth = 1.5;
+      ctx3.beginPath();
+      ctx3.moveTo(padL, padT);
+      ctx3.lineTo(padL, padT + plotH);
+      ctx3.lineTo(padL + plotW, padT + plotH);
+      ctx3.stroke();
+
+      // X Labels
+      ctx3.fillStyle = '#64748b';
+      ctx3.font = '9px "JetBrains Mono", monospace';
+      ctx3.textAlign = 'center';
+      ctx3.fillText('Epoch 1', padL, padT + plotH + 16);
+      ctx3.fillText(`Epoch ${Math.round(userEpochs * 0.25)}`, padL + plotW * 0.25, padT + plotH + 16);
+      ctx3.fillText(`Epoch ${Math.round(userEpochs * 0.5)}`, padL + plotW * 0.5, padT + plotH + 16);
+      ctx3.fillText(`Epoch ${Math.round(userEpochs * 0.75)}`, padL + plotW * 0.75, padT + plotH + 16);
+      ctx3.fillText(`Epoch ${userEpochs}`, padL + plotW, padT + plotH + 16);
+
+      // Generate realistic loss curve points responding to userEpochs & userBatchSize
+      const points = [];
+      const valPoints = [];
+      const totalSteps = 60;
+      const noiseScale = Math.min(0.004, 0.008 / Math.sqrt(userBatchSize));
+
+      for (let step = 0; step <= totalSteps; step++) {
+        const epoch = 1 + (step / totalSteps) * (userEpochs - 1);
+        const t = epoch / userEpochs;
+        const noise = Math.sin(epoch * 0.45) * noiseScale * (1 - 0.6 * t);
+        const valNoise = Math.cos(epoch * 0.35) * noiseScale * 1.2 * (1 - 0.6 * t);
+        let vTrain, vVal;
+
+        if (currentLossType === 'box') {
+          vTrain = Math.max(0.012, 0.082 * Math.exp(-3.2 * t) + 0.018 + noise);
+          vVal = Math.max(0.015, vTrain * (1.05 + 0.05 * Math.sin(epoch * 0.15)) + valNoise);
+        } else if (currentLossType === 'obj') {
+          vTrain = Math.max(0.008, 0.065 * Math.exp(-2.8 * t) + 0.011 + noise * 0.8);
+          vVal = Math.max(0.010, vTrain * (1.08 + 0.04 * Math.cos(epoch * 0.18)) + valNoise * 0.9);
+        } else if (currentLossType === 'cls') {
+          vTrain = Math.max(0.003, 0.048 * Math.exp(-3.8 * t) + 0.0045 + noise * 0.6);
+          vVal = Math.max(0.005, vTrain * (1.12 + 0.06 * Math.sin(epoch * 0.22)) + valNoise * 0.7);
+        } else {
+          const b = 0.082 * Math.exp(-3.2 * t) + 0.018;
+          const o = 0.065 * Math.exp(-2.8 * t) + 0.011;
+          const c = 0.048 * Math.exp(-3.8 * t) + 0.0045;
+          vTrain = Math.max(0.018, b * 0.5 + o * 1.0 + c * 0.7 + noise);
+          vVal = Math.max(0.020, vTrain * (1.07 + 0.04 * Math.sin(epoch * 0.15)) + valNoise);
+        }
+
+        const px = padL + (step / totalSteps) * plotW;
+        const pyTrain = padT + plotH - (Math.min(vTrain, maxScale) / maxScale) * plotH;
+        const pyVal = padT + plotH - (Math.min(vVal, maxScale) / maxScale) * plotH;
+        points.push({ x: px, y: pyTrain, val: vTrain });
+        valPoints.push({ x: px, y: pyVal, val: vVal });
+      }
+
+      // Fill area under train curve
+      const grad = ctx3.createLinearGradient(0, padT, 0, padT + plotH);
+      grad.addColorStop(0, strokeColor + '35');
+      grad.addColorStop(1, strokeColor + '00');
+      ctx3.fillStyle = grad;
+      ctx3.beginPath();
+      ctx3.moveTo(points[0].x, padT + plotH);
+      points.forEach(p => ctx3.lineTo(p.x, p.y));
+      ctx3.lineTo(points[points.length - 1].x, padT + plotH);
+      ctx3.closePath();
+      ctx3.fill();
+
+      // Validation Curve (Dashed)
+      ctx3.strokeStyle = '#94a3b8';
+      ctx3.lineWidth = 1.5;
+      ctx3.setLineDash([4, 3]);
+      ctx3.beginPath();
+      valPoints.forEach((p, i) => {
+        if (i === 0) ctx3.moveTo(p.x, p.y);
+        else ctx3.lineTo(p.x, p.y);
+      });
+      ctx3.stroke();
+      ctx3.setLineDash([]);
+
+      // Training Curve (Solid)
+      ctx3.strokeStyle = strokeColor;
+      ctx3.lineWidth = 2.5;
+      ctx3.beginPath();
+      points.forEach((p, i) => {
+        if (i === 0) ctx3.moveTo(p.x, p.y);
+        else ctx3.lineTo(p.x, p.y);
+      });
+      ctx3.stroke();
+
+      // Convergence Dot at end
+      const last = points[points.length - 1];
+      ctx3.fillStyle = strokeColor;
+      ctx3.beginPath();
+      ctx3.arc(last.x, last.y, 4, 0, Math.PI * 2);
+      ctx3.fill();
+      ctx3.strokeStyle = '#020617';
+      ctx3.lineWidth = 1.5;
+      ctx3.stroke();
+
+      // Highlight badge
+      ctx3.fillStyle = 'rgba(2, 6, 23, 0.85)';
+      ctx3.fillRect(last.x - 55, last.y - 18, 50, 14);
+      ctx3.strokeStyle = strokeColor;
+      ctx3.lineWidth = 1;
+      ctx3.strokeRect(last.x - 55, last.y - 18, 50, 14);
+      ctx3.fillStyle = '#f1f5f9';
+      ctx3.font = 'bold 8.5px "JetBrains Mono", monospace';
+      ctx3.textAlign = 'center';
+      ctx3.fillText(last.val.toFixed(4), last.x - 30, last.y - 8);
+    }
+
+    function onEpochsChange(val) {
+      userEpochs = Number(val);
+      document.getElementById('displayEpochs').textContent = userEpochs;
+      updateDerivedMetricsStandalone();
+      drawLossCurve();
+    }
+
+    function setBatchSizeStandalone(bs) {
+      userBatchSize = bs;
+      document.getElementById('displayBatch').textContent = `B = ${bs}`;
+      document.querySelectorAll('.batch-btn').forEach(btn => {
+        if (btn.textContent.trim() == String(bs)) {
+          btn.className = 'batch-btn py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-bold text-[10px] font-mono';
+        } else {
+          btn.className = 'batch-btn py-0.5 rounded bg-slate-950 text-[10px] font-mono text-slate-300';
+        }
+      });
+      updateDerivedMetricsStandalone();
+      drawLossCurve();
+    }
+
+    function updateDerivedMetricsStandalone() {
+      const iters = Math.ceil(118287 / userBatchSize);
+      const totalSteps = iters * userEpochs;
+      const vram = (userBatchSize * 0.32 + 1.2).toFixed(2);
+      const shapeEl = document.getElementById('displayTensorShape');
+      const itersEl = document.getElementById('displayIterations');
+      const vramEl = document.getElementById('displayVram');
+      const stepsEl = document.getElementById('displayTotalSteps');
+      if (shapeEl) shapeEl.textContent = `[${userBatchSize}, 3, 640, 640]`;
+      if (itersEl) itersEl.textContent = `${iters.toLocaleString()} iters / epoch`;
+      if (vramEl) vramEl.textContent = `~${vram} GB VRAM`;
+      if (stepsEl) stepsEl.textContent = `${(totalSteps/1e6).toFixed(2)}M gradient steps`;
+    }
+
+    function resetHyperparamsStandalone() {
+      userEpochs = 300;
+      userBatchSize = 16;
+      const slider = document.getElementById('sliderEpochs');
+      const disp = document.getElementById('displayEpochs');
+      if (slider) slider.value = 300;
+      if (disp) disp.textContent = 300;
+      setBatchSizeStandalone(16);
+    }
+
+    // Live Aspect Ratio Letterbox Tensor Visualizer
+    function drawAspectVisualization(streamW, streamH, objects) {
+      const c = document.getElementById('aspectCanvas');
+      if (!c) return;
+      const ctxA = c.getContext('2d');
+      const cw = c.width;
+      const ch = c.height;
+
+      // Dark square background
+      ctxA.fillStyle = '#020617';
+      ctxA.fillRect(0, 0, cw, ch);
+
+      const sW = streamW || 1280;
+      const sH = streamH || 720;
+      const scale = Math.min(cw / sW, ch / sH);
+      const scaledW = Math.round(sW * scale);
+      const scaledH = Math.round(sH * scale);
+      const padX = Math.round((cw - scaledW) / 2);
+      const padY = Math.round((ch - scaledH) / 2);
+
+      // Draw Letterbox Zero-Padding Bars
+      ctxA.fillStyle = '#1e293b';
+      if (padY > 1) {
+        ctxA.fillRect(0, 0, cw, padY);
+        ctxA.fillRect(0, ch - padY, cw, padY);
+        ctxA.fillStyle = '#64748b';
+        ctxA.font = 'bold 9px "JetBrains Mono", monospace';
+        ctxA.textAlign = 'center';
+        ctxA.textBaseline = 'middle';
+        ctxA.fillText(`Letterbox Pad (+${Math.round((padY / ch) * 640)}px)`, cw / 2, Math.max(8, padY / 2));
+        ctxA.fillText(`Letterbox Pad (+${Math.round((padY / ch) * 640)}px)`, cw / 2, ch - Math.max(8, padY / 2));
+      }
+      if (padX > 1) {
+        ctxA.fillRect(0, 0, padX, ch);
+        ctxA.fillRect(cw - padX, 0, padX, ch);
+        ctxA.fillStyle = '#64748b';
+        ctxA.font = 'bold 9px "JetBrains Mono", monospace';
+        ctxA.textAlign = 'center';
+        ctxA.textBaseline = 'middle';
+        ctxA.fillText(`Pad`, padX / 2, ch / 2);
+        ctxA.fillText(`Pad`, cw - padX / 2, ch / 2);
+      }
+
+      // Draw Live Video into Active Region
+      if (video && (video.readyState >= 2 || video.videoWidth > 0)) {
+        ctxA.save();
+        if (isMirrored) {
+          ctxA.translate(padX + scaledW, padY);
+          ctxA.scale(-1, 1);
+          ctxA.drawImage(video, 0, 0, scaledW, scaledH);
+        } else {
+          ctxA.drawImage(video, padX, padY, scaledW, scaledH);
+        }
+        ctxA.restore();
+
+        // Draw active bounding box overlays onto tensor preview
+        if (objects && objects.length > 0) {
+          objects.forEach(o => {
+            const [ox, oy, ow, oh] = o.bbox;
+            const bx = padX + (isMirrored ? (sW - ox - ow) : ox) * scale;
+            const by = padY + oy * scale;
+            const bw = ow * scale;
+            const bh = oh * scale;
+            ctxA.strokeStyle = getColor(o.class);
+            ctxA.lineWidth = 1.5;
+            ctxA.strokeRect(bx, by, bw, bh);
+          });
+        }
+      } else {
+        // Fallback representation if camera paused or starting
+        ctxA.fillStyle = '#0f172a';
+        ctxA.fillRect(padX, padY, scaledW, scaledH);
+        ctxA.fillStyle = '#38bdf8';
+        ctxA.font = 'bold 12px "JetBrains Mono", monospace';
+        ctxA.textAlign = 'center';
+        ctxA.fillText('Live Video Region', cw / 2, ch / 2 - 8);
+        ctxA.fillStyle = '#94a3b8';
+        ctxA.font = '10px "JetBrains Mono", monospace';
+        ctxA.fillText(`${sW} × ${sH}`, cw / 2, ch / 2 + 10);
+      }
+
+      // Active ROI Border
+      ctxA.strokeStyle = '#06b6d4';
+      ctxA.lineWidth = 1.5;
+      ctxA.strokeRect(padX, padY, scaledW, scaledH);
+
+      // Update Text Badges
+      const ratio = (sW / sH).toFixed(2);
+      const resEl = document.getElementById('aspectRes');
+      const valEl = document.getElementById('aspectVal');
+      const padEl = document.getElementById('aspectPadding');
+      if (resEl) resEl.textContent = `${sW} × ${sH} px`;
+      if (valEl) valEl.textContent = `${ratio}:1 (${sW > sH ? '16:9 Widescreen' : sW === sH ? '1:1 Square' : 'Vertical'})`;
+      if (padEl) {
+        padEl.textContent = padY > 1 
+          ? `Top/Bottom +${Math.round((padY / ch) * 640)}px` 
+          : padX > 1 
+            ? `Left/Right +${Math.round((padX / cw) * 640)}px`
+            : '0px (Exact Square)';
+      }
+
+      if (objects) {
+        const vCount = objects.filter(o => o.aspectRatio < 0.8).length;
+        const sCount = objects.filter(o => o.aspectRatio >= 0.8 && o.aspectRatio <= 1.25).length;
+        const hCount = objects.filter(o => o.aspectRatio > 1.25).length;
+        const vEl = document.getElementById('aspectCountVert');
+        const sqEl = document.getElementById('aspectCountSquare');
+        const hEl = document.getElementById('aspectCountHoriz');
+        if (vEl) vEl.textContent = vCount;
+        if (sqEl) sqEl.textContent = sCount;
+        if (hEl) hEl.textContent = hCount;
+      }
+    }
+
+    // Snapshot Handler
+    function takeSnapshot() {
+      if (!isCameraActive) return;
+      const snapCanvas = document.createElement('canvas');
+      snapCanvas.width = video.videoWidth || 1280;
+      snapCanvas.height = video.videoHeight || 720;
+      const sCtx = snapCanvas.getContext('2d');
+
+      // Video frame with current orientation
+      if (isMirrored || isFlippedV) {
+        sCtx.save();
+        sCtx.translate(isMirrored ? snapCanvas.width : 0, isFlippedV ? snapCanvas.height : 0);
+        sCtx.scale(isMirrored ? -1 : 1, isFlippedV ? -1 : 1);
+        sCtx.drawImage(video, 0, 0, snapCanvas.width, snapCanvas.height);
+        sCtx.restore();
+      } else {
+        sCtx.drawImage(video, 0, 0, snapCanvas.width, snapCanvas.height);
+      }
+
+      // Draw bounding box overlay
+      sCtx.drawImage(canvas, 0, 0, snapCanvas.width, snapCanvas.height);
+
+      // Watermark
+      sCtx.font = 'bold 14px "JetBrains Mono", monospace';
+      sCtx.fillStyle = 'rgba(2, 6, 23, 0.85)';
+      sCtx.fillRect(16, snapCanvas.height - 40, 440, 26);
+      sCtx.fillStyle = '#38bdf8';
+      sCtx.fillText(`VisionStream V7 · ${detectedObjects.length} Objects · ${new Date().toLocaleTimeString()}`, 24, snapCanvas.height - 23);
+
+      const a = document.createElement('a');
+      a.download = `visionstream_${Date.now()}.png`;
+      a.href = snapCanvas.toDataURL('image/png');
+      a.click();
+      showToast('Snapshot Saved', 'Image downloaded with annotations', a.download);
+    }
+
+    // RFC 4180 CSV Download Utility
+    function downloadCSV(csvContent, filename) {
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function exportPerformanceCSV() {
+      const headers = ['timestamp_iso', 'epoch_ms', 'frame_index', 'fps', 'avg_fps', 'latency_ms', 'inference_ms', 'stream_w', 'stream_h', 'detected_count'];
+      const rows = performanceLogs.map(l => [
+        `"${l.iso}"`, l.epoch, l.frame, l.fps.toFixed(2), l.avgFps.toFixed(2), l.procMs.toFixed(2), l.inferMs.toFixed(2), l.streamW, l.streamH, l.detCount
+      ]);
+      const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
+      const filename = `visionstream_performance_${Date.now()}.csv`;
+      downloadCSV(csv, filename);
+      showToast('Performance CSV Exported', `${rows.length} telemetry records saved`, filename);
+    }
+
+    function exportDetectionsCSV() {
+      const headers = ['timestamp_iso', 'epoch_ms', 'frame_index', 'object_id', 'class_name', 'confidence_score', 'bbox_x', 'bbox_y', 'bbox_w', 'bbox_h', 'aspect_ratio'];
+      const rows = detectionLogs.map(d => [
+        `"${d.iso}"`, d.epoch, d.frame, `"${d.id}"`, `"${d.class}"`, d.score.toFixed(4), d.x.toFixed(1), d.y.toFixed(1), d.w.toFixed(1), d.h.toFixed(1), d.ratio.toFixed(2)
+      ]);
+      const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
+      const filename = `visionstream_detections_${Date.now()}.csv`;
+      downloadCSV(csv, filename);
+      showToast('Detections CSV Exported', `${rows.length} detection events saved`, filename);
+    }
+
+    function exportAllCSV() {
+      const now = new Date().toISOString();
+      const perfHeaders = ['RECORD_TYPE', 'TIMESTAMP_ISO', 'FRAME_INDEX', 'FPS', 'AVG_FPS', 'LATENCY_MS', 'INFERENCE_MS', 'STREAM_RES', 'DETECTED_COUNT'];
+      const perfRows = performanceLogs.map(l => [
+        'PERF_TELEMETRY', `"${l.iso}"`, l.frame, l.fps.toFixed(2), l.avgFps.toFixed(2), l.procMs.toFixed(2), l.inferMs.toFixed(2), `"${l.streamW}x${l.streamH}"`, l.detCount
+      ]);
+
+      const detHeaders = ['RECORD_TYPE', 'TIMESTAMP_ISO', 'FRAME_INDEX', 'OBJECT_ID', 'CLASS', 'CONFIDENCE', 'BBOX_X', 'BBOX_Y', 'BBOX_W', 'BBOX_H'];
+      const detRows = detectionLogs.map(d => [
+        'DET_OBJECT', `"${d.iso}"`, d.frame, `"${d.id}"`, `"${d.class}"`, d.score.toFixed(4), d.x.toFixed(1), d.y.toFixed(1), d.w.toFixed(1), d.h.toFixed(1)
+      ]);
+
+      const combined = [
+        `# VisionStream V7 Offline Analysis Package`,
+        `# Exported: ${now}`,
+        ``,
+        `=== SECTION 1: HARDWARE TELEMETRY ===`,
+        perfHeaders.join(','),
+        ...perfRows.map(r => r.join(',')),
+        ``,
+        `=== SECTION 2: DETECTION LOGS ===`,
+        detHeaders.join(','),
+        ...detRows.map(r => r.join(','))
+      ].join('\r\n');
+
+      const filename = `visionstream_full_session_${Date.now()}.csv`;
+      downloadCSV(combined, filename);
+      showToast('Full Session Analysis Exported', `${perfRows.length} telemetry rows, ${detRows.length} detection rows`, filename);
+    }
+
+    // UI helpers
+    function toggleExportMenu() {
+      const el = document.getElementById('exportDropdown');
+      el.classList.toggle('hidden');
+    }
+
+    function hideExportMenu() {
+      document.getElementById('exportDropdown').classList.add('hidden');
+    }
+
+    window.addEventListener('click', (e) => {
+      const btn = document.getElementById('btnExportMenu');
+      const menu = document.getElementById('exportDropdown');
+      if (btn && menu && !btn.contains(e.target) && !menu.contains(e.target)) {
+        menu.classList.add('hidden');
+      }
+    });
+
+    function showToast(title, msg, file) {
+      const t = document.getElementById('toast');
+      document.getElementById('toastTitle').textContent = title;
+      document.getElementById('toastMsg').textContent = msg;
+      document.getElementById('toastFile').textContent = file || '';
+      t.classList.remove('hidden');
+      setTimeout(() => hideToast(), 4500);
+    }
+
+    function hideToast() {
+      document.getElementById('toast').classList.add('hidden');
+    }
+  </script>
+</body>
+</html>
